@@ -11,6 +11,8 @@ type cryptoMock struct {
 	certs      []*model.Certificate
 	stamp      *model.StampImage
 	stampText  []string
+	stampX     float64
+	stampY     float64
 	pageW      float64
 	pageH      float64
 	signed     []byte
@@ -40,6 +42,8 @@ func (m *cryptoMock) GetPageSize([]byte, int) (float64, float64, error) {
 }
 
 func (m *cryptoMock) MakeIRMSStamp(text []string, x, y float64) (*model.StampImage, error) {
+	m.stampX = x
+	m.stampY = y
 	return m.MakeCustomStamp(text, x, y)
 }
 
@@ -217,5 +221,70 @@ func TestUseCaseSignDocumentRequiresCertificate(t *testing.T) {
 	_, err := uc.SignDocument([]byte("pdf"), nil, "1234", nil)
 	if !errors.Is(err, model.ErrCertNotFound) {
 		t.Fatalf("SignDocument() error = %v, want %v", err, model.ErrCertNotFound)
+	}
+}
+
+func TestUseCaseSelectCertificateByThumbprint(t *testing.T) {
+	want := &model.Certificate{Thumbprint: "A1B2"}
+	uc := New(nil, &cryptoMock{}, nil)
+
+	got, err := uc.SelectCertificateByThumbprint([]*model.Certificate{want}, "a1b2")
+	if err != nil {
+		t.Fatalf("SelectCertificateByThumbprint() error = %v", err)
+	}
+	if got != want {
+		t.Fatalf("SelectCertificateByThumbprint() = %p, want %p", got, want)
+	}
+}
+
+func TestUseCaseSignFieldDocumentBuildsMetadataAndStamp(t *testing.T) {
+	cert := &model.Certificate{SerialNumber: "12345", IssuedTo: "Alice"}
+	crypto := &cryptoMock{stamp: &model.StampImage{}, signed: []byte("signed")}
+	uc := New(nil, crypto, nil)
+	location, contact := "ME", "alice@example.test"
+	req := model.FieldSignRequest{
+		Reason:      "Contract",
+		Location:    &location,
+		ContactInfo: &contact,
+		XCoordinate: 45,
+		YCoordinate: 67,
+	}
+
+	got, err := uc.SignFieldDocument([]byte("pdf"), cert, "pin", req)
+	if err != nil {
+		t.Fatalf("SignFieldDocument() error = %v", err)
+	}
+	if string(got) != "signed" {
+		t.Fatalf("SignFieldDocument() = %q, want signed", got)
+	}
+	if crypto.signCert != cert || crypto.signPass != "pin" {
+		t.Fatal("signing arguments were not forwarded")
+	}
+	if crypto.signInfo == nil || crypto.signInfo.Reason != "Contract" ||
+		crypto.signInfo.Location != location || crypto.signInfo.ContactInfo != contact {
+		t.Fatalf("signature metadata = %#v", crypto.signInfo)
+	}
+	if crypto.stampX != 45 || crypto.stampY != 67 {
+		t.Fatalf("stamp position = (%v, %v), want (45, 67)", crypto.stampX, crypto.stampY)
+	}
+	if len(crypto.stampText) != 2 || crypto.stampText[0] != "12345" {
+		t.Fatalf("stamp text = %v, want serial suffix and timestamp", crypto.stampText)
+	}
+}
+
+func TestUseCaseSignFieldDocumentDefaultsLocation(t *testing.T) {
+	cert := &model.Certificate{SerialNumber: "123456789"}
+	crypto := &cryptoMock{stamp: &model.StampImage{}}
+	uc := New(nil, crypto, nil)
+
+	_, err := uc.SignFieldDocument([]byte("pdf"), cert, "pin", model.FieldSignRequest{})
+	if err != nil {
+		t.Fatalf("SignFieldDocument() error = %v", err)
+	}
+	if crypto.signInfo.Location != "ME" {
+		t.Fatalf("default signature location = %q, want ME", crypto.signInfo.Location)
+	}
+	if len(crypto.stampText) != 2 || crypto.stampText[0] != "23456789" {
+		t.Fatalf("stamp text = %v, want last eight serial digits and timestamp", crypto.stampText)
 	}
 }

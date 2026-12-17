@@ -100,7 +100,7 @@ func (a *api) SignFile(ctx *gin.Context) {
 	}
 
 	// find cert by thumbprint
-	cert, err := app.FindCertificateByThumbprint(certs, req.SigningCertificateThumbprint)
+	cert, err := a.useCase.SelectCertificateByThumbprint(certs, req.SigningCertificateThumbprint)
 	if err != nil {
 		a.log.Error().Str("Thumbprint", req.SigningCertificateThumbprint).Msg("Certificate not found")
 		a.abortWithError(ctx, http.StatusBadRequest, model.ErrInvalidRequest)
@@ -119,11 +119,6 @@ func (a *api) SignFile(ctx *gin.Context) {
 		return
 	}
 
-	if req.Location == nil {
-		s := "ME"
-		req.Location = &s
-	}
-
 	spinStop, _ := a.gui.StartSpinner()
 	defer func() {
 		if spinStop != nil {
@@ -140,25 +135,8 @@ func (a *api) SignFile(ctx *gin.Context) {
 	}
 	req.SigningFileStream = "" // free mem
 
-	// prepare stamp image
-	stampText := []string{
-		cert.SerialNumber[max(0, len(cert.SerialNumber)-8):],
-		time.Now().Format("02.01.2006 15:04:05"),
-	}
-
-	// fill signature info
-	signInfo := &model.SignatureInfo{
-		Reason: req.Reason,
-	}
-	if req.Location != nil {
-		signInfo.Location = *req.Location
-	}
-	if req.ContactInfo != nil {
-		signInfo.ContactInfo = *req.ContactInfo
-	}
-
 	// sign document
-	data, err = a.useCase.SignFieldDocument(data, cert, pass, stampText, float64(req.XCoordinate), float64(req.YCoordinate), signInfo)
+	data, err = a.useCase.SignFieldDocument(data, cert, pass, req)
 	if err != nil {
 		a.log.Err(err).Msg("Sign failed")
 		a.abortWithError(ctx, http.StatusInternalServerError, err)

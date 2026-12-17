@@ -103,7 +103,11 @@ func (u *UseCase) SignDocument(data []byte, cert *model.Certificate, password st
 	return u.crypto.SignPDF(data, stamp, signInfo, cert, password)
 }
 
-func (u *UseCase) SignFieldDocument(data []byte, cert *model.Certificate, password string, text []string, x, y float64, signInfo *model.SignatureInfo) ([]byte, error) {
+func (u *UseCase) SelectCertificateByThumbprint(certs []*model.Certificate, thumbprint string) (*model.Certificate, error) {
+	return FindCertificateByThumbprint(certs, thumbprint)
+}
+
+func (u *UseCase) SignFieldDocument(data []byte, cert *model.Certificate, password string, req model.FieldSignRequest) ([]byte, error) {
 	if u.crypto == nil {
 		return nil, fmt.Errorf("crypto service is nil")
 	}
@@ -111,10 +115,23 @@ func (u *UseCase) SignFieldDocument(data []byte, cert *model.Certificate, passwo
 		return nil, model.ErrCertNotFound
 	}
 
-	stamp, err := u.crypto.MakeIRMSStamp(text, x, y)
+	stampText := []string{
+		cert.SerialNumber[max(0, len(cert.SerialNumber)-8):],
+		time.Now().Format("02.01.2006 15:04:05"),
+	}
+	stamp, err := u.crypto.MakeIRMSStamp(stampText, float64(req.XCoordinate), float64(req.YCoordinate))
 	if err != nil {
 		return nil, err
 	}
+
+	signInfo := &model.SignatureInfo{Reason: req.Reason, Location: "ME"}
+	if req.Location != nil {
+		signInfo.Location = *req.Location
+	}
+	if req.ContactInfo != nil {
+		signInfo.ContactInfo = *req.ContactInfo
+	}
+
 	return u.crypto.SignPDF(data, stamp, signInfo, cert, password)
 }
 
