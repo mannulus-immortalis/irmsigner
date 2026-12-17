@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"github.com/digitorus/pdf"
+	"github.com/digitorus/pdfsign/sign"
 
 	"github.com/mannulus-immortalis/irmsigner/internal/app"
 	"github.com/mannulus-immortalis/irmsigner/internal/model"
-	"github.com/mannulus-immortalis/irmsigner/internal/sign"
 )
 
 type cryptoservice struct {
