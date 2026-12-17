@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/mannulus-immortalis/irmsigner/internal/model"
@@ -13,15 +14,19 @@ import (
 type CryptoPort interface {
 	ListHardwareCertificates() ([]*model.Certificate, error)
 	GetDefaultStampPos() (x, y float64)
+	GetPageSize(data []byte, pageNum int) (x, y float64, err error)
+	MakeIRMSStamp(text []string, x, y float64) (*model.StampImage, error)
 	MakeCustomStamp(text []string, x, y float64) (*model.StampImage, error)
 	SignPDF(data []byte, stamp *model.StampImage, signInfo *model.SignatureInfo, cert *model.Certificate, password string) ([]byte, error)
 }
+
+type FileDropFunc func(filename, certSerial string) error
 
 // GUIAdapter abstracts the UI layer so the app logic can remain testable.
 type GUIAdapter interface {
 	UpdateList(list []*model.Certificate)
 	RequestPass(certTitle string) string
-	OnFileDrop(f model.FileDropFunc)
+	OnFileDrop(f FileDropFunc)
 	StartSpinner() (func(), error)
 	ShowMessage(text, status string) error
 	Stop()
@@ -79,6 +84,56 @@ func (u *UseCase) SignDocument(data []byte, cert *model.Certificate, password st
 		return nil, err
 	}
 
+	pageW, pageH, err := u.crypto.GetPageSize(data, 1)
+	if err != nil {
+		return nil, err
+	}
+	if stamp.UpperRightX >= pageW {
+		d := stamp.UpperRightX - pageW + 10
+		stamp.LowerLeftX -= d
+		stamp.UpperRightX -= d
+	}
+	if stamp.UpperRightY >= pageH {
+		d := stamp.UpperRightY - pageH + 10
+		stamp.LowerLeftY -= d
+		stamp.UpperRightY -= d
+	}
+
 	signInfo := &model.SignatureInfo{Name: cert.IssuedTo}
 	return u.crypto.SignPDF(data, stamp, signInfo, cert, password)
+}
+
+func (u *UseCase) SignFieldDocument(data []byte, cert *model.Certificate, password string, text []string, x, y float64, signInfo *model.SignatureInfo) ([]byte, error) {
+	if u.crypto == nil {
+		return nil, fmt.Errorf("crypto service is nil")
+	}
+	if cert == nil {
+		return nil, model.ErrCertNotFound
+	}
+
+	stamp, err := u.crypto.MakeIRMSStamp(text, x, y)
+	if err != nil {
+		return nil, err
+	}
+	return u.crypto.SignPDF(data, stamp, signInfo, cert, password)
+}
+
+func FindCertificateByThumbprint(certs []*model.Certificate, thumbprint string) (*model.Certificate, error) {
+	thumbprint = strings.ToLower(thumbprint)
+	for _, cert := range certs {
+		if cert != nil && strings.ToLower(cert.Thumbprint) == thumbprint {
+			return cert, nil
+		}
+	}
+	return nil, model.ErrCertNotFound
+}
+
+func FindCertificateBySerial(certs []*model.Certificate, serial string) (*model.Certificate, error) {
+	serial = strings.ToLower(serial)
+	for _, cert := range certs {
+		if cert != nil && strings.ToLower(cert.SerialNumber) == serial {
+			return cert, nil
+		}
+	}
+	return nil, model.ErrCertNotFound
 }

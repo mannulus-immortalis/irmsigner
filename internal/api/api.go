@@ -4,11 +4,13 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
 
+	"github.com/mannulus-immortalis/irmsigner/internal/app"
 	"github.com/mannulus-immortalis/irmsigner/internal/model"
 )
 
@@ -17,21 +19,21 @@ type api struct {
 	cfg       *model.Config
 	r         *gin.Engine
 	srv       *http.Server
-	crypto    model.CryptoService
-	gui       model.GUI
+	gui       app.GUIAdapter
+	useCase   *app.UseCase
 	updLock   sync.Mutex
 	ctx       context.Context
 	ctxCancel func()
 }
 
-func New(log *zerolog.Logger, cfg *model.Config, crypto model.CryptoService, gui model.GUI) *api {
+func New(log *zerolog.Logger, cfg *model.Config, crypto app.CryptoPort, gui app.GUIAdapter) *api {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := api{
 		log:       log,
 		cfg:       cfg,
 		r:         gin.New(),
-		crypto:    crypto,
 		gui:       gui,
+		useCase:   app.New(cfg, crypto, gui),
 		ctx:       ctx,
 		ctxCancel: cancel,
 	}
@@ -57,7 +59,18 @@ func (a *api) Run(addr string) error {
 
 func (a *api) Close() {
 	a.ctxCancel()
-	_ = a.srv.Close()
+	if a.srv == nil {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := a.srv.Shutdown(ctx); err != nil {
+		a.log.Err(err).Msg("HTTP server shutdown failed")
+		if closeErr := a.srv.Close(); closeErr != nil {
+			a.log.Err(closeErr).Msg("HTTP server close failed")
+		}
+	}
 }
 
 func (a *api) setupRoutes() {
@@ -73,7 +86,7 @@ func (a *api) updateCertList() ([]*model.Certificate, error) {
 	a.updLock.Lock()
 	defer a.updLock.Unlock()
 
-	certs, err := a.crypto.ListHardwareCertificates()
+	certs, err := a.useCase.ListCertificates()
 	if err != nil {
 		return nil, err
 	}

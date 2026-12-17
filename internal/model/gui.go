@@ -1,17 +1,5 @@
 package model
 
-type FileDropFunc func(filename, certSerial string) error
-
-type GUI interface {
-	UpdateList(list []*Certificate)
-	RequestPass(certTitle string) string
-	OnFileDrop(f FileDropFunc)
-	StartSpinner() (func(), error)
-	ShowMessage(text, status string) error
-	Stop()
-	Run()
-}
-
 const AppIcon = `iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAAgAElEQVR42u2debAlV33fP7/Tfe/b
 Z96MZpc0SCNZ0qCFQYgBWRhhCpCwjQowS5WtGJeSAkNiVxJX/shSSZUrOKkiyR/BSRmcuLAgEBYT
 g0GLAQuQZYQQSEhoYQRaZ0aaVaOZefPu0n1++aO77z23by+n73szEoaeunPv6+V09/n+9vM7vyM0

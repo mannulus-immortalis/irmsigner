@@ -8,11 +8,11 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/mannulus-immortalis/irmsigner/internal/app"
 	"github.com/mannulus-immortalis/irmsigner/internal/model"
 )
 
@@ -26,23 +26,43 @@ func (a *api) GetCerts(ctx *gin.Context) {
 
 	resp := make(model.CertificatesResponse, 0, len(certs))
 	for _, c := range certs {
-		resp = append(resp, model.CertificateItem{
-			SerialNumber:               c.SerialNumber,
-			Id:                         len(resp),
-			IssuedTo:                   c.X509Cert.Subject.CommonName,
-			IssuedBy:                   c.X509Cert.Issuer.CommonName,
-			NotBefore:                  c.X509Cert.NotBefore.Format("02/01/2006"),
-			NotAfter:                   c.X509Cert.NotAfter.Format("02/01/2006"),
-			IdStatusa:                  666,
-			BrojStatusa:                "OKToSign",
-			Thumbprint:                 c.Thumbprint,
-			OID:                        "OID = " + c.X509Cert.PolicyIdentifiers[0].String(),
-			KvalifikovanostSertifikata: "Ovo je kvalifikovani sertifikat za elektronske potpise u skladu sa propisima Evropske unije.\r\nSertifikat i privatni kriptografski ključ su smešteni u sredstvu za formiranje kvalifikovanog elektronskog potpisa\r\n\r\n",
-			OpisStatusa:                "Sertifikat je OK. Provera opoziva sertifikata će biti obavljena prilikom potpisivanja.",
-		})
+		item, ok := certificateItem(c, len(resp))
+		if ok {
+			resp = append(resp, item)
+		}
 	}
 
 	ctx.JSON(http.StatusOK, resp)
+}
+
+func certificateItem(cert *model.Certificate, id int) (model.CertificateItem, bool) {
+	if cert == nil {
+		return model.CertificateItem{}, false
+	}
+
+	item := model.CertificateItem{
+		SerialNumber:               cert.SerialNumber,
+		Id:                         id,
+		IssuedTo:                   cert.IssuedTo,
+		IdStatusa:                  666,
+		BrojStatusa:                "OKToSign",
+		Thumbprint:                 cert.Thumbprint,
+		KvalifikovanostSertifikata: "Ovo je kvalifikovani sertifikat za elektronske potpise u skladu sa propisima Evropske unije.\r\nSertifikat i privatni kriptografski ključ su smešteni u sredstvu za formiranje kvalifikovanog elektronskog potpisa\r\n\r\n",
+		OpisStatusa:                "Sertifikat je OK. Provera opoziva sertifikata će biti obavljena prilikom potpisivanja.",
+	}
+	if cert.X509Cert != nil {
+		if cert.X509Cert.Subject.CommonName != "" {
+			item.IssuedTo = cert.X509Cert.Subject.CommonName
+		}
+		item.IssuedBy = cert.X509Cert.Issuer.CommonName
+		item.NotBefore = cert.X509Cert.NotBefore.Format("02/01/2006")
+		item.NotAfter = cert.X509Cert.NotAfter.Format("02/01/2006")
+		if len(cert.X509Cert.PolicyIdentifiers) > 0 {
+			item.OID = "OID = " + cert.X509Cert.PolicyIdentifiers[0].String()
+		}
+	}
+
+	return item, true
 }
 
 func (a *api) SignFile(ctx *gin.Context) {
@@ -75,14 +95,8 @@ func (a *api) SignFile(ctx *gin.Context) {
 	}
 
 	// find cert by thumbprint
-	var cert *model.Certificate
-	for i := range certs {
-		if certs[i].Thumbprint == req.SigningCertificateThumbprint {
-			cert = certs[i]
-			break
-		}
-	}
-	if cert == nil {
+	cert, err := app.FindCertificateByThumbprint(certs, req.SigningCertificateThumbprint)
+	if err != nil {
 		a.log.Error().Str("Thumbprint", req.SigningCertificateThumbprint).Msg("Certificate not found")
 		a.abortWithError(ctx, http.StatusBadRequest, model.ErrInvalidRequest)
 		return
@@ -119,14 +133,8 @@ func (a *api) SignFile(ctx *gin.Context) {
 
 	// prepare stamp image
 	stampText := []string{
-		cert.SerialNumber[len(cert.SerialNumber)-8:],
+		cert.SerialNumber[max(0, len(cert.SerialNumber)-8):],
 		time.Now().Format("02.01.2006 15:04:05"),
-	}
-	stamp, err := a.crypto.MakeIRMSStamp(stampText, float64(req.XCoordinate), float64(req.YCoordinate))
-	if err != nil {
-		a.log.Err(err).Msg("Stamp image failed")
-		a.abortWithError(ctx, http.StatusInternalServerError, err)
-		return
 	}
 
 	// fill signature info
@@ -141,7 +149,7 @@ func (a *api) SignFile(ctx *gin.Context) {
 	}
 
 	// sign document
-	data, err = a.crypto.SignPDF(data, stamp, signInfo, cert, pass)
+	data, err = a.useCase.SignFieldDocument(data, cert, pass, stampText, float64(req.XCoordinate), float64(req.YCoordinate), signInfo)
 	if err != nil {
 		a.log.Err(err).Msg("Sign failed")
 		a.abortWithError(ctx, http.StatusInternalServerError, err)
@@ -176,23 +184,16 @@ func (a *api) SignCustomFile(inputFilename, certSerial string) error {
 	a.log.Info().Str("Filename", inputFilename).Str("CertSerial", certSerial).Msg("Signing PDF file")
 
 	// select certificate
-	certs, err := a.crypto.ListHardwareCertificates()
+	certs, err := a.useCase.ListCertificates()
 	if err != nil {
 		a.log.Err(err).Msg("Cert list failed")
 		return err
 	}
 
-	var cert *model.Certificate
-	certSerial = strings.ToLower(certSerial)
-	for i := range certs {
-		if strings.ToLower(certs[i].SerialNumber) == certSerial {
-			cert = certs[i]
-			break
-		}
-	}
-	if cert == nil {
+	cert, err := app.FindCertificateBySerial(certs, certSerial)
+	if err != nil {
 		a.log.Error().Msg("Can't find certificate given by -sn or -thumb option")
-		return err
+		return model.ErrCertNotFound
 	}
 
 	// read input file
@@ -203,31 +204,10 @@ func (a *api) SignCustomFile(inputFilename, certSerial string) error {
 	}
 
 	// make unique output file name
-	var outputFilename, fileName, fileExt string
-	dotPos := strings.LastIndex(inputFilename, ".")
-	if dotPos < 0 {
-		fileName = inputFilename
-	} else {
-		fileName = inputFilename[:dotPos]
-		fileExt = inputFilename[dotPos:]
-	}
-	n := 0
-	for n < 100 {
-		f := fileName + ".signed." + time.Now().Format("2006-01-02-150405")
-		if n > 0 {
-			f += fmt.Sprintf("-%d", n)
-		}
-		f += fileExt
-		_, err := os.Stat(f)
-		if err != nil && os.IsNotExist(err) { // found unused name
-			outputFilename = f
-			break
-		}
-		n++
-	}
-	if outputFilename == "" {
-		a.log.Error().Msg("Can't make unique output file name, please specify it manually with -out option")
-		return model.ErrNotFound
+	outputFilename, err := app.UniqueSignedFilename(inputFilename, time.Now())
+	if err != nil {
+		a.log.Err(err).Msg("Can't make unique output file name, please specify it manually with -out option")
+		return err
 	}
 
 	// request password from user
@@ -246,39 +226,11 @@ func (a *api) SignCustomFile(inputFilename, certSerial string) error {
 		}
 	}()
 
-	// Get default stamp position
-	stampX, stampY := a.crypto.GetDefaultStampPos()
-
-	// prepare stamp image
-	stamp, err := a.crypto.MakeCustomStamp([]string{
+	signed, err := a.useCase.SignDocument(data, cert, pass, []string{
 		"Digitally signed by",
 		cert.IssuedTo,
 		time.Now().Format("2006-01-02 15:04:05Z07:00"),
-	}, stampX, stampY)
-	if err != nil {
-		a.log.Error().Msg("MakeCustomStamp failed")
-		return err
-	}
-
-	// Get first page size from pdf
-	pageW, pageH, _ := a.crypto.GetPageSize(data, 1)
-
-	// Fit stamp into page
-	if stamp.UpperRightX >= pageW {
-		d := stamp.UpperRightX - pageW + 10
-		stamp.LowerLeftX -= d
-		stamp.UpperRightX -= d
-	}
-	if stamp.UpperRightY >= pageH {
-		d := stamp.UpperRightY - pageH + 10
-		stamp.LowerLeftY -= d
-		stamp.UpperRightY -= d
-	}
-
-	signInfo := &model.SignatureInfo{
-		Name: cert.IssuedTo,
-	}
-	signed, err := a.crypto.SignPDF(data, stamp, signInfo, cert, pass)
+	})
 	if err != nil {
 		a.log.Err(err).Msg("SignCustomPDF failed")
 		return err

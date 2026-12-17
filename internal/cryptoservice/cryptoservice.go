@@ -14,6 +14,7 @@ import (
 	"github.com/fogleman/gg"
 	"github.com/miekg/pkcs11"
 
+	"github.com/mannulus-immortalis/irmsigner/internal/app"
 	"github.com/mannulus-immortalis/irmsigner/internal/model"
 	"github.com/mannulus-immortalis/irmsigner/internal/sign"
 )
@@ -25,6 +26,8 @@ const (
 type cryptoservice struct {
 	cfg *model.Config
 }
+
+var _ app.CryptoPort = (*cryptoservice)(nil)
 
 func New(cfg *model.Config) (*cryptoservice, error) {
 	return &cryptoservice{cfg: cfg}, nil

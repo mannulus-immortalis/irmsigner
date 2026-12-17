@@ -13,6 +13,7 @@ import (
 	"github.com/gotk3/gotk3/gtk"
 	"github.com/rs/zerolog"
 
+	"github.com/mannulus-immortalis/irmsigner/internal/app"
 	"github.com/mannulus-immortalis/irmsigner/internal/model"
 )
 
@@ -32,7 +33,7 @@ type gui struct {
 	listStore  *gtk.ListStore
 	closeChan  chan bool
 	icon       *gdk.Pixbuf
-	onFileSign model.FileDropFunc
+	onFileSign app.FileDropFunc
 
 	fileName   string
 	certSerial string
@@ -60,7 +61,7 @@ func New(log *zerolog.Logger, cfg *model.Config, closeChan chan bool) (*gui, err
 	return g, nil
 }
 
-func (g *gui) OnFileDrop(f model.FileDropFunc) {
+func (g *gui) OnFileDrop(f app.FileDropFunc) {
 	g.onFileSign = f
 }
 
@@ -273,6 +274,8 @@ func (g *gui) Stop() {
 func (g *gui) Run() {
 	gtk.Main()
 }
+
+var _ app.GUIAdapter = (*gui)(nil)
 
 func (g *gui) start() error {
 	gtk.Init(nil)

@@ -8,19 +8,21 @@ import (
 )
 
 type cryptoMock struct {
-	certs       []*model.Certificate
-	stamp       *model.StampImage
-	stampText   []string
-	signed      []byte
-	signInfo    *model.SignatureInfo
-	signCert    *model.Certificate
-	signPass    string
-	listCalls   int
-	stampCalls  int
-	signCalls   int
-	listErr     error
-	stampErr    error
-	signErr     error
+	certs      []*model.Certificate
+	stamp      *model.StampImage
+	stampText  []string
+	pageW      float64
+	pageH      float64
+	signed     []byte
+	signInfo   *model.SignatureInfo
+	signCert   *model.Certificate
+	signPass   string
+	listCalls  int
+	stampCalls int
+	signCalls  int
+	listErr    error
+	stampErr   error
+	signErr    error
 }
 
 func (m *cryptoMock) ListHardwareCertificates() ([]*model.Certificate, error) {
@@ -29,6 +31,17 @@ func (m *cryptoMock) ListHardwareCertificates() ([]*model.Certificate, error) {
 }
 
 func (m *cryptoMock) GetDefaultStampPos() (float64, float64) { return 10, 20 }
+
+func (m *cryptoMock) GetPageSize([]byte, int) (float64, float64, error) {
+	if m.pageW != 0 || m.pageH != 0 {
+		return m.pageW, m.pageH, nil
+	}
+	return 1000, 1000, nil
+}
+
+func (m *cryptoMock) MakeIRMSStamp(text []string, x, y float64) (*model.StampImage, error) {
+	return m.MakeCustomStamp(text, x, y)
+}
 
 func (m *cryptoMock) MakeCustomStamp(text []string, x, y float64) (*model.StampImage, error) {
 	m.stampCalls++
@@ -110,7 +123,12 @@ func TestUseCaseBuildStampProvidesDefaultText(t *testing.T) {
 
 func TestUseCaseSignDocument(t *testing.T) {
 	cert := &model.Certificate{IssuedTo: "Alice"}
-	crypto := &cryptoMock{stamp: &model.StampImage{}, signed: []byte("signed pdf")}
+	crypto := &cryptoMock{
+		stamp:  &model.StampImage{LowerLeftX: 350, LowerLeftY: 50, UpperRightX: 450, UpperRightY: 100},
+		pageW:  400,
+		pageH:  80,
+		signed: []byte("signed pdf"),
+	}
 	uc := New(nil, crypto, nil)
 
 	got, err := uc.SignDocument([]byte("pdf"), cert, "1234", []string{"custom"})
@@ -125,6 +143,29 @@ func TestUseCaseSignDocument(t *testing.T) {
 	}
 	if crypto.signInfo == nil || crypto.signInfo.Name != "Alice" {
 		t.Fatalf("sign info = %#v", crypto.signInfo)
+	}
+	if crypto.stamp.LowerLeftX != 290 || crypto.stamp.UpperRightX != 390 ||
+		crypto.stamp.LowerLeftY != 20 || crypto.stamp.UpperRightY != 70 {
+		t.Fatalf("stamp bounds = (%v, %v)-(%v, %v), want (290, 20)-(390, 70)",
+			crypto.stamp.LowerLeftX, crypto.stamp.LowerLeftY, crypto.stamp.UpperRightX, crypto.stamp.UpperRightY)
+	}
+}
+
+func TestFindCertificateByThumbprintNormalizesCase(t *testing.T) {
+	want := &model.Certificate{Thumbprint: "A1B2"}
+	got, err := FindCertificateByThumbprint([]*model.Certificate{nil, want}, "a1b2")
+	if err != nil {
+		t.Fatalf("FindCertificateByThumbprint() error = %v", err)
+	}
+	if got != want {
+		t.Fatalf("FindCertificateByThumbprint() = %p, want %p", got, want)
+	}
+}
+
+func TestFindCertificateBySerialReturnsNotFound(t *testing.T) {
+	_, err := FindCertificateBySerial([]*model.Certificate{{SerialNumber: "123"}}, "456")
+	if !errors.Is(err, model.ErrCertNotFound) {
+		t.Fatalf("FindCertificateBySerial() error = %v, want %v", err, model.ErrCertNotFound)
 	}
 }
 

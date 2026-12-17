@@ -4,12 +4,12 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	_ "github.com/joho/godotenv/autoload"
 	"github.com/rs/zerolog"
 
+	"github.com/mannulus-immortalis/irmsigner/internal/app"
 	"github.com/mannulus-immortalis/irmsigner/internal/config"
 	"github.com/mannulus-immortalis/irmsigner/internal/cryptoservice"
 	"github.com/mannulus-immortalis/irmsigner/internal/model"
@@ -77,30 +77,9 @@ func main() {
 
 	// make unique output file name
 	if outputFilename == "" {
-		var fileName, fileExt string
-		dotPos := strings.LastIndex(inputFilename, ".")
-		if dotPos < 0 {
-			fileName = inputFilename
-		} else {
-			fileName = inputFilename[:dotPos]
-			fileExt = inputFilename[dotPos:]
-		}
-		n := 0
-		for n < 100 {
-			f := fileName + ".signed." + time.Now().Format("2006-01-02-150405")
-			if n > 0 {
-				f += fmt.Sprintf("-%d", n)
-			}
-			f += fileExt
-			_, err := os.Stat(f)
-			if err != nil && os.IsNotExist(err) { // found unused name
-				outputFilename = f
-				break
-			}
-			n++
-		}
-		if outputFilename == "" {
-			log.Error().Msg("Can't make unique output file name, please specify it manually with -out option")
+		outputFilename, err = app.UniqueSignedFilename(inputFilename, time.Now())
+		if err != nil {
+			log.Err(err).Msg("Can't make unique output file name, please specify it manually with -out option")
 			return
 		}
 	}
@@ -108,21 +87,17 @@ func main() {
 	// select certificate
 	var cert *model.Certificate
 	if certThumbprint != "" {
-		certThumbprint = strings.ToLower(certThumbprint)
-		for i := range certs {
-			if strings.ToLower(certs[i].Thumbprint) == certThumbprint {
-				cert = certs[i]
-				break
-			}
+		cert, err = app.FindCertificateByThumbprint(certs, certThumbprint)
+		if err != nil {
+			log.Error().Msg("Can't find certificate given by -sn or -thumb option")
+			return
 		}
 	}
 	if certSerial != "" {
-		certSerial = strings.ToLower(certSerial)
-		for i := range certs {
-			if strings.ToLower(certs[i].SerialNumber) == certSerial {
-				cert = certs[i]
-				break
-			}
+		cert, err = app.FindCertificateBySerial(certs, certSerial)
+		if err != nil {
+			log.Error().Msg("Can't find certificate given by -sn or -thumb option")
+			return
 		}
 	}
 	if cert == nil {

@@ -63,6 +63,7 @@ func main() {
 	// the main goroutine (pinned to the main OS thread) can run the GTK loop.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sig)
 	go func() {
 		select {
 		case <-guiStopChan:
