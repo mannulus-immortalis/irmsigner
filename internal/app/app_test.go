@@ -27,6 +27,36 @@ type cryptoMock struct {
 	signErr    error
 }
 
+type guiMock struct {
+	certLists  [][]*model.Certificate
+	passTitle  string
+	password   string
+	fileDrop   FileDropFunc
+	spinnerErr error
+}
+
+func (m *guiMock) UpdateList(certs []*model.Certificate) {
+	m.certLists = append(m.certLists, certs)
+}
+
+func (m *guiMock) RequestPass(title string) string {
+	m.passTitle = title
+	return m.password
+}
+
+func (m *guiMock) OnFileDrop(f FileDropFunc) { m.fileDrop = f }
+
+func (m *guiMock) StartSpinner() (func(), error) {
+	if m.spinnerErr != nil {
+		return nil, m.spinnerErr
+	}
+	return func() {}, nil
+}
+
+func (*guiMock) ShowMessage(string, string) error { return nil }
+func (*guiMock) Stop()                            {}
+func (*guiMock) Run()                             {}
+
 func (m *cryptoMock) ListHardwareCertificates() ([]*model.Certificate, error) {
 	m.listCalls++
 	return m.certs, m.listErr
@@ -94,6 +124,48 @@ func TestUseCaseListCertificatesPropagatesError(t *testing.T) {
 	_, err := uc.ListCertificates()
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("ListCertificates() error = %v, want %v", err, wantErr)
+	}
+}
+
+func TestUseCaseRefreshCertificatesUpdatesGUI(t *testing.T) {
+	certs := []*model.Certificate{{SerialNumber: "123"}}
+	gui := &guiMock{}
+	uc := New(nil, &cryptoMock{certs: certs}, gui)
+
+	got, err := uc.RefreshCertificates()
+	if err != nil {
+		t.Fatalf("RefreshCertificates() error = %v", err)
+	}
+	if len(got) != 1 || got[0] != certs[0] {
+		t.Fatalf("RefreshCertificates() = %#v", got)
+	}
+	if len(gui.certLists) != 1 || gui.certLists[0][0] != certs[0] {
+		t.Fatalf("GUI certificate updates = %#v", gui.certLists)
+	}
+}
+
+func TestUseCaseRegisterFileDropHandler(t *testing.T) {
+	gui := &guiMock{}
+	uc := New(nil, &cryptoMock{}, gui)
+
+	if err := uc.RegisterFileDropHandler(); err != nil {
+		t.Fatalf("RegisterFileDropHandler() error = %v", err)
+	}
+	if gui.fileDrop == nil {
+		t.Fatal("file-drop callback was not registered")
+	}
+}
+
+func TestUseCaseRequestPasswordFormatsCertificateTitle(t *testing.T) {
+	gui := &guiMock{password: "secret"}
+	cert := &model.Certificate{SerialNumber: "123", IssuedTo: "Alice"}
+	uc := New(nil, &cryptoMock{}, gui)
+
+	if got := uc.RequestPassword(cert); got != "secret" {
+		t.Fatalf("RequestPassword() = %q, want secret", got)
+	}
+	if gui.passTitle != "[123] Alice" {
+		t.Fatalf("password prompt title = %q, want [123] Alice", gui.passTitle)
 	}
 }
 

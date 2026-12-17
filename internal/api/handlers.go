@@ -108,18 +108,19 @@ func (a *api) SignFile(ctx *gin.Context) {
 	}
 
 	// request password from user
-	certTitle := cert.IssuedTo
-	if cert.X509Cert != nil && cert.X509Cert.Subject.CommonName != "" {
-		certTitle = cert.X509Cert.Subject.CommonName
-	}
-	pass := a.gui.RequestPass("[" + cert.SerialNumber + "] " + certTitle)
+	pass := a.useCase.RequestPassword(cert)
 	if pass == "" {
 		a.log.Error().Str("Thumbprint", req.SigningCertificateThumbprint).Msg("Password is missing")
 		a.abortWithError(ctx, http.StatusUnauthorized, model.ErrInvalidRequest)
 		return
 	}
 
-	spinStop, _ := a.gui.StartSpinner()
+	spinStop, err := a.useCase.StartSpinner()
+	if err != nil {
+		a.log.Err(err).Msg("Spinner start failed")
+		a.abortWithError(ctx, http.StatusInternalServerError, err)
+		return
+	}
 	defer func() {
 		if spinStop != nil {
 			spinStop()
@@ -164,78 +165,4 @@ func (a *api) SignFile(ctx *gin.Context) {
 	respBytes, _ := json.Marshal(resp)
 	ctx.JSON(http.StatusOK, string(respBytes))
 	// /dirty hack
-}
-
-// SignCustomFile signs any PDF file dropped into the app window
-func (a *api) SignCustomFile(inputFilename, certSerial string) error {
-	a.log.Info().Str("Filename", inputFilename).Str("CertSerial", certSerial).Msg("Signing PDF file")
-
-	// select certificate
-	certs, err := a.useCase.ListCertificates()
-	if err != nil {
-		a.log.Err(err).Msg("Cert list failed")
-		return err
-	}
-
-	cert, err := app.FindCertificateBySerial(certs, certSerial)
-	if err != nil {
-		a.log.Error().Msg("Can't find certificate given by -sn or -thumb option")
-		return model.ErrCertNotFound
-	}
-
-	// read input file
-	data, err := os.ReadFile(inputFilename)
-	if err != nil {
-		a.log.Error().Str("in", inputFilename).Msg("Can't read input file, please specify it with -in option")
-		return err
-	}
-
-	// make unique output file name
-	outputFilename, err := app.UniqueSignedFilename(inputFilename, time.Now())
-	if err != nil {
-		a.log.Err(err).Msg("Can't make unique output file name, please specify it manually with -out option")
-		return err
-	}
-
-	// request password from user
-	a.log.Info().Str("out", outputFilename).Msg("Requesting pass")
-	certTitle := cert.IssuedTo
-	if cert.X509Cert != nil && cert.X509Cert.Subject.CommonName != "" {
-		certTitle = cert.X509Cert.Subject.CommonName
-	}
-	pass := a.gui.RequestPass("[" + cert.SerialNumber + "] " + certTitle)
-	if pass == "" {
-		a.log.Error().Msg("Password is missing")
-		return model.ErrPasswordRequired
-	}
-
-	spinStop, _ := a.gui.StartSpinner()
-
-	defer func() {
-		if spinStop != nil {
-			spinStop()
-		}
-	}()
-
-	signed, err := a.useCase.SignDocument(data, cert, pass, []string{
-		"Digitally signed by",
-		cert.IssuedTo,
-		time.Now().Format("2006-01-02 15:04:05Z07:00"),
-	})
-	if err != nil {
-		a.log.Err(err).Msg("SignCustomPDF failed")
-		return err
-	}
-
-	a.log.Info().Str("out", outputFilename).Msg("Saving PDF...")
-	outputFile, err := os.Create(outputFilename)
-	if err != nil {
-		a.log.Err(err).Str("out", outputFilename).Msg("File save failed")
-		return err
-	}
-	outputFile.Write(signed)
-	outputFile.Close()
-
-	a.log.Info().Str("out", outputFilename).Msg("PDF signed successfully!")
-	return nil
 }

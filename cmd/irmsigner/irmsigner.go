@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/mannulus-immortalis/irmsigner/internal/api"
+	"github.com/mannulus-immortalis/irmsigner/internal/app"
 	"github.com/mannulus-immortalis/irmsigner/internal/config"
 	"github.com/mannulus-immortalis/irmsigner/internal/cryptoservice"
 	"github.com/mannulus-immortalis/irmsigner/internal/gui"
@@ -48,8 +49,8 @@ func main() {
 		return
 	}
 
-	// setup API
-	api := api.New(&log, cfg, crypto, gui)
+	useCase := app.New(cfg, crypto, gui)
+	api := api.New(&log, cfg, useCase)
 
 	// run server in background
 	serverErrors := make(chan error, 1)

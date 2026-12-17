@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -50,6 +51,93 @@ func (u *UseCase) ListCertificates() ([]*model.Certificate, error) {
 		return nil, fmt.Errorf("crypto service is nil")
 	}
 	return u.crypto.ListHardwareCertificates()
+}
+
+func (u *UseCase) RefreshCertificates() ([]*model.Certificate, error) {
+	certs, err := u.ListCertificates()
+	if err != nil {
+		return nil, err
+	}
+	if u.gui != nil {
+		u.gui.UpdateList(certs)
+	}
+	return certs, nil
+}
+
+func (u *UseCase) RegisterFileDropHandler() error {
+	if u.gui == nil {
+		return fmt.Errorf("GUI adapter is nil")
+	}
+	u.gui.OnFileDrop(u.SignDroppedFile)
+	return nil
+}
+
+func (u *UseCase) RequestPassword(cert *model.Certificate) string {
+	if u.gui == nil || cert == nil {
+		return ""
+	}
+	title := cert.IssuedTo
+	if cert.X509Cert != nil && cert.X509Cert.Subject.CommonName != "" {
+		title = cert.X509Cert.Subject.CommonName
+	}
+	return u.gui.RequestPass("[" + cert.SerialNumber + "] " + title)
+}
+
+func (u *UseCase) StartSpinner() (func(), error) {
+	if u.gui == nil {
+		return nil, fmt.Errorf("GUI adapter is nil")
+	}
+	return u.gui.StartSpinner()
+}
+
+func (u *UseCase) SignDroppedFile(inputFilename, certSerial string) error {
+	certs, err := u.ListCertificates()
+	if err != nil {
+		return err
+	}
+	cert, err := FindCertificateBySerial(certs, certSerial)
+	if err != nil {
+		return model.ErrCertNotFound
+	}
+
+	data, err := os.ReadFile(inputFilename)
+	if err != nil {
+		return err
+	}
+	outputFilename, err := UniqueSignedFilename(inputFilename, time.Now())
+	if err != nil {
+		return err
+	}
+
+	password := u.RequestPassword(cert)
+	if password == "" {
+		return model.ErrPasswordRequired
+	}
+	stopSpinner, err := u.StartSpinner()
+	if err != nil {
+		return err
+	}
+	if stopSpinner != nil {
+		defer stopSpinner()
+	}
+
+	signed, err := u.SignDocument(data, cert, password, []string{
+		"Digitally signed by",
+		cert.IssuedTo,
+		time.Now().Format("2006-01-02 15:04:05Z07:00"),
+	})
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(outputFilename, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0666)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(signed); err != nil {
+		_ = file.Close()
+		return err
+	}
+	return file.Close()
 }
 
 func (u *UseCase) BuildStamp(text []string) (*model.StampImage, error) {

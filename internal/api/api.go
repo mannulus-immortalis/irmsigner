@@ -19,21 +19,19 @@ type api struct {
 	cfg       *model.Config
 	r         *gin.Engine
 	srv       *http.Server
-	gui       app.GUIAdapter
 	useCase   *app.UseCase
 	updLock   sync.Mutex
 	ctx       context.Context
 	ctxCancel func()
 }
 
-func New(log *zerolog.Logger, cfg *model.Config, crypto app.CryptoPort, gui app.GUIAdapter) *api {
+func New(log *zerolog.Logger, cfg *model.Config, useCase *app.UseCase) *api {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := api{
 		log:       log,
 		cfg:       cfg,
 		r:         gin.New(),
-		gui:       gui,
-		useCase:   app.New(cfg, crypto, gui),
+		useCase:   useCase,
 		ctx:       ctx,
 		ctxCancel: cancel,
 	}
@@ -52,7 +50,9 @@ func (a *api) Run(addr string) error {
 
 	_, _ = a.updateCertList()
 
-	a.gui.OnFileDrop(a.SignCustomFile)
+	if err := a.useCase.RegisterFileDropHandler(); err != nil {
+		return err
+	}
 
 	return a.srv.ListenAndServe()
 }
@@ -86,12 +86,10 @@ func (a *api) updateCertList() ([]*model.Certificate, error) {
 	a.updLock.Lock()
 	defer a.updLock.Unlock()
 
-	certs, err := a.useCase.ListCertificates()
+	certs, err := a.useCase.RefreshCertificates()
 	if err != nil {
 		return nil, err
 	}
-
-	a.gui.UpdateList(certs)
 
 	return certs, nil
 }
