@@ -169,6 +169,48 @@ func TestFindCertificateBySerialReturnsNotFound(t *testing.T) {
 	}
 }
 
+func TestValidateFieldSignRequest(t *testing.T) {
+	valid := model.FieldSignRequest{
+		SigningFileStream:            "cGRm",
+		SigningCertificateThumbprint: "A1B2",
+		IsPdfSignatureVisual:         true,
+		XCoordinate:                  10,
+		YCoordinate:                  20,
+	}
+
+	tests := []struct {
+		name  string
+		edit  func(*model.FieldSignRequest)
+		valid bool
+	}{
+		{name: "valid request", valid: true},
+		{name: "empty stream", edit: func(req *model.FieldSignRequest) { req.SigningFileStream = "" }},
+		{name: "empty thumbprint", edit: func(req *model.FieldSignRequest) { req.SigningCertificateThumbprint = "" }},
+		{name: "negative x", edit: func(req *model.FieldSignRequest) { req.XCoordinate = -1 }},
+		{name: "negative y", edit: func(req *model.FieldSignRequest) { req.YCoordinate = -1 }},
+		{name: "non-visual signature", edit: func(req *model.FieldSignRequest) { req.IsPdfSignatureVisual = false }},
+		{name: "timestamp", edit: func(req *model.FieldSignRequest) { req.IncludeTimestamp = true }},
+		{name: "multi-sign", edit: func(req *model.FieldSignRequest) { req.MultiSign = true }},
+		{name: "custom field image", edit: func(req *model.FieldSignRequest) { fieldImage := "image"; req.FieldImage = &fieldImage }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := valid
+			if tt.edit != nil {
+				tt.edit(&req)
+			}
+			err := ValidateFieldSignRequest(req)
+			if tt.valid && err != nil {
+				t.Fatalf("ValidateFieldSignRequest() error = %v", err)
+			}
+			if !tt.valid && !errors.Is(err, model.ErrInvalidRequest) {
+				t.Fatalf("ValidateFieldSignRequest() error = %v, want %v", err, model.ErrInvalidRequest)
+			}
+		})
+	}
+}
+
 func TestUseCaseSignDocumentRequiresCertificate(t *testing.T) {
 	uc := New(nil, &cryptoMock{}, nil)
 

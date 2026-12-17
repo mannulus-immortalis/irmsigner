@@ -85,6 +85,11 @@ func (a *api) SignFile(ctx *gin.Context) {
 		a.abortWithError(ctx, http.StatusBadRequest, model.ErrInvalidRequest)
 		return
 	}
+	if err := app.ValidateFieldSignRequest(req); err != nil {
+		a.log.Err(err).Msg("unsupported or invalid SignFile request")
+		a.abortWithError(ctx, http.StatusBadRequest, err)
+		return
+	}
 
 	// get fresh list of certs
 	certs, err := a.updateCertList()
@@ -103,7 +108,11 @@ func (a *api) SignFile(ctx *gin.Context) {
 	}
 
 	// request password from user
-	pass := a.gui.RequestPass("[" + cert.SerialNumber + "] " + cert.X509Cert.Subject.CommonName)
+	certTitle := cert.IssuedTo
+	if cert.X509Cert != nil && cert.X509Cert.Subject.CommonName != "" {
+		certTitle = cert.X509Cert.Subject.CommonName
+	}
+	pass := a.gui.RequestPass("[" + cert.SerialNumber + "] " + certTitle)
 	if pass == "" {
 		a.log.Error().Str("Thumbprint", req.SigningCertificateThumbprint).Msg("Password is missing")
 		a.abortWithError(ctx, http.StatusUnauthorized, model.ErrInvalidRequest)
@@ -212,7 +221,11 @@ func (a *api) SignCustomFile(inputFilename, certSerial string) error {
 
 	// request password from user
 	a.log.Info().Str("out", outputFilename).Msg("Requesting pass")
-	pass := a.gui.RequestPass("[" + cert.SerialNumber + "] " + cert.X509Cert.Subject.CommonName)
+	certTitle := cert.IssuedTo
+	if cert.X509Cert != nil && cert.X509Cert.Subject.CommonName != "" {
+		certTitle = cert.X509Cert.Subject.CommonName
+	}
+	pass := a.gui.RequestPass("[" + cert.SerialNumber + "] " + certTitle)
 	if pass == "" {
 		a.log.Error().Msg("Password is missing")
 		return model.ErrPasswordRequired

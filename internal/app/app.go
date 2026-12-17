@@ -137,3 +137,14 @@ func FindCertificateBySerial(certs []*model.Certificate, serial string) (*model.
 	}
 	return nil, model.ErrCertNotFound
 }
+
+func ValidateFieldSignRequest(req model.FieldSignRequest) error {
+	if strings.TrimSpace(req.SigningFileStream) == "" ||
+		strings.TrimSpace(req.SigningCertificateThumbprint) == "" ||
+		req.XCoordinate < 0 || req.YCoordinate < 0 ||
+		!req.IsPdfSignatureVisual || req.IncludeTimestamp || req.MultiSign ||
+		req.FieldImage != nil {
+		return model.ErrInvalidRequest
+	}
+	return nil
+}

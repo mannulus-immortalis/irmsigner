@@ -15,11 +15,19 @@ func (a *api) listenUSBEvents() {
 		return
 	}
 	go func() {
-		for e := range usbEvents {
-			act := e.Action()
-			if act == "bind" || act == "remove" {
-				time.Sleep(100 * time.Millisecond)
-				_, _ = a.updateCertList()
+		for {
+			select {
+			case <-a.ctx.Done():
+				return
+			case e, ok := <-usbEvents:
+				if !ok {
+					return
+				}
+				act := e.Action()
+				if act == "bind" || act == "remove" {
+					time.Sleep(100 * time.Millisecond)
+					_, _ = a.updateCertList()
+				}
 			}
 		}
 	}()
