@@ -49,7 +49,10 @@ func main() {
 		return
 	}
 
+	// UseCase - common app logic
 	useCase := app.New(cfg, crypto, gui)
+
+	// REST API
 	api := api.New(&log, cfg, useCase)
 
 	// run server in background
