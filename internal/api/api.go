@@ -78,12 +78,11 @@ func (a *api) setupRoutes() {
 	a.r.Use(corsMiddleware())
 
 	a.r.GET("/api/certificates", a.GetCerts)
+	a.r.GET("/api/selectedCertificate", a.GetSelectedCertificate)
 	a.r.POST("/api/fieldSign", a.SignFile)
-	// TODO:
-	// POST /api/pdfsign
-	// GET /api/selectedCertificate
-	// POST /api/SignBytes
-	// POST /api/XmlXadesSign
+	a.r.POST("/api/pdfsign", a.SignFile)
+	a.r.POST("/api/SignBytes", a.SignBytes)
+	a.r.POST("/api/XmlXadesSign", a.XmlXadesSign)
 }
 
 // request cert list and show it in UI

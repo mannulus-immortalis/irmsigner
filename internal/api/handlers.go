@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -33,6 +34,51 @@ func (a *api) GetCerts(ctx *gin.Context) {
 	}
 
 	ctx.JSON(http.StatusOK, resp)
+}
+
+func (a *api) GetSelectedCertificate(ctx *gin.Context) {
+	issuedTo, flag, _ := strings.Cut(ctx.Query("issuedTo"), ":")
+	if strings.TrimSpace(issuedTo) == "" {
+		a.abortWithError(ctx, http.StatusBadRequest, model.ErrInvalidRequest)
+		return
+	}
+
+	certs, err := a.updateCertList()
+	if err != nil {
+		a.log.Err(err).Msg("ListHardwareCertificates failed")
+		a.abortWithError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	id := 0
+	for _, cert := range certs {
+		item, ok := certificateItem(cert, id)
+		if !ok {
+			continue
+		}
+		if cert.IssuedTo == issuedTo {
+			if flag == "true" {
+				a.log.Info().
+					Str("IssuedTo", cert.IssuedTo).
+					Str("SerialNumber", cert.SerialNumber).
+					Str("Thumbprint", cert.Thumbprint).
+					Msg("Selected certificate")
+			}
+			ctx.JSON(http.StatusOK, item)
+			return
+		}
+		id++
+	}
+
+	a.abortWithError(ctx, http.StatusNotFound, model.ErrCertNotFound)
+}
+
+func (a *api) SignBytes(ctx *gin.Context) {
+	ctx.JSON(http.StatusNotImplemented, model.ErrorResponse{Error: "not implemented"})
+}
+
+func (a *api) XmlXadesSign(ctx *gin.Context) {
+	ctx.JSON(http.StatusNotImplemented, model.ErrorResponse{Error: "not implemented"})
 }
 
 func certificateItem(cert *model.Certificate, id int) (model.CertificateItem, bool) {
