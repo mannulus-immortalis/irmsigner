@@ -413,14 +413,13 @@ You will be asked for a password when IRMS portal requests signature.`)
 	// sign pdf
 	signBtn.Connect("clicked", func() {
 		if g.onFileSign != nil && g.fileName != "" && g.certSerial != "" {
+			fileName := g.fileName
+			certSerial := g.certSerial
+			g.fileName = ""
+			fileNameLabel.SetText(fileLabelDefaultText)
+			signBtn.SetSensitive(false)
 			go func() {
-				err := g.onFileSign(g.fileName, g.certSerial)
-				g.fileName = ""
-				glib.IdleAdd(func() bool {
-					fileNameLabel.SetText(fileLabelDefaultText)
-					signBtn.SetSensitive(false)
-					return false
-				})
+				err := g.onFileSign(fileName, certSerial)
 				if err != nil {
 					g.ShowMessage(err.Error(), "Error")
 					return
