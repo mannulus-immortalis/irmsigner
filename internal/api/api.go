@@ -48,7 +48,11 @@ func (a *api) Run(addr string) error {
 
 	a.listenUSBEvents()
 
-	_, _ = a.updateCertList()
+	_, err := a.updateCertList()
+	if err != nil {
+		a.log.Err(err).Msg("ListHardwareCertificates failed")
+		a.gui.ShowMessage(err.Error(), "Error")
+	}
 
 	a.gui.OnFileDrop(a.SignCustomFile)
 
