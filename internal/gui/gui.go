@@ -124,6 +124,7 @@ Please enter password for certificate:
 				win.Close()
 			})
 		}
+		win.Connect("destroy", cancel)
 
 		passwordEntry.Connect("activate", submit)
 
@@ -225,6 +226,15 @@ func (g *gui) StartSpinner() (func(), error) {
 }
 
 func (g *gui) ShowMessage(text, status string) error {
+	return g.showMessage(text, status, func() {})
+}
+
+// ShowFatalError shows a message and closes the app after it.
+func (g *gui) ShowFatalError(text string) error {
+	return g.showMessage(text, "Fatal error", g.Stop)
+}
+
+func (g *gui) showMessage(text, status string, onClose func()) error {
 	glib.IdleAdd(func() bool {
 		win, err := gtk.WindowNew(gtk.WINDOW_TOPLEVEL)
 		if err != nil {
@@ -260,6 +270,7 @@ func (g *gui) ShowMessage(text, status string) error {
 		win.SetModal(true)
 		win.SetDefaultSize(250, 100)
 		win.SetTitle("IRMSigner " + status)
+		win.Connect("destroy", onClose)
 		win.ShowAll()
 		return false
 	})
@@ -337,7 +348,7 @@ You will be asked for a password when IRMS portal requests signature.`)
 
 		fileName := string(data.GetData())
 		fileName = strings.TrimSpace(fileName)
-		fileName, _ = url.QueryUnescape(fileName)
+		fileName, _ = url.PathUnescape(fileName)
 		fileName = strings.TrimPrefix(fileName, "file://")
 		_, err = os.Stat(fileName)
 
@@ -369,6 +380,7 @@ You will be asked for a password when IRMS portal requests signature.`)
 		}()
 
 		certSerial := ""
+		g.certSerial = ""
 
 		if sel.CountSelectedRows() != 1 {
 			// g.log.Error().Int("SelectedRows", sel.CountSelectedRows()).Msg("Unexpected selected rows count")
@@ -401,13 +413,13 @@ You will be asked for a password when IRMS portal requests signature.`)
 	// sign pdf
 	signBtn.Connect("clicked", func() {
 		if g.onFileSign != nil && g.fileName != "" && g.certSerial != "" {
+			fileName := g.fileName
+			certSerial := g.certSerial
+			g.fileName = ""
+			fileNameLabel.SetText(fileLabelDefaultText)
+			signBtn.SetSensitive(false)
 			go func() {
-				err := g.onFileSign(g.fileName, g.certSerial)
-				g.fileName = ""
-				glib.IdleAdd(func() bool {
-					fileNameLabel.SetText(fileLabelDefaultText)
-					return false
-				})
+				err := g.onFileSign(fileName, certSerial)
 				if err != nil {
 					g.ShowMessage(err.Error(), "Error")
 					return

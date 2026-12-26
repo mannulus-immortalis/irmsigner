@@ -144,19 +144,17 @@ func (a *api) SignFile(ctx *gin.Context) {
 	data, err = a.crypto.SignPDF(data, stamp, signInfo, cert, pass)
 	if err != nil {
 		a.log.Err(err).Msg("Sign failed")
+		a.gui.ShowMessage(err.Error(), "Error")
 		a.abortWithError(ctx, http.StatusInternalServerError, err)
 		return
 	}
 
 	// save local copy of signed document
-	outputFile, err := os.Create(fmt.Sprintf("irms-signed-%s.pdf", time.Now().Format("2006-01-02-150405")))
+	err = os.WriteFile(fmt.Sprintf("irms-signed-%s.pdf", time.Now().Format("2006-01-02-150405")), data, 0o666)
 	if err != nil {
 		a.log.Err(err).Msg("Signed file save failed")
-		a.abortWithError(ctx, http.StatusInternalServerError, err)
-		return
+		a.gui.ShowMessage("Signed, but the local copy was not saved: "+err.Error(), "Error")
 	}
-	outputFile.Write(data)
-	outputFile.Close()
 
 	a.log.Info().Str("Thumbprint", req.SigningCertificateThumbprint).Msg("Document signed")
 
@@ -172,7 +170,14 @@ func (a *api) SignFile(ctx *gin.Context) {
 }
 
 // SignCustomFile signs any PDF file dropped into the app window
-func (a *api) SignCustomFile(inputFilename, certSerial string) error {
+func (a *api) SignCustomFile(inputFilename, certSerial string) (err error) {
+	defer func() {
+		if r := recover(); r != nil { // pdf library panics on damaged files
+			err = fmt.Errorf("can't read PDF: %v", r)
+			a.log.Err(err).Msg("SignCustomFile failed")
+		}
+	}()
+
 	a.log.Info().Str("Filename", inputFilename).Str("CertSerial", certSerial).Msg("Signing PDF file")
 
 	// select certificate
@@ -192,7 +197,7 @@ func (a *api) SignCustomFile(inputFilename, certSerial string) error {
 	}
 	if cert == nil {
 		a.log.Error().Msg("Can't find certificate given by -sn or -thumb option")
-		return err
+		return model.ErrCertNotFound
 	}
 
 	// read input file
@@ -285,13 +290,11 @@ func (a *api) SignCustomFile(inputFilename, certSerial string) error {
 	}
 
 	a.log.Info().Str("out", outputFilename).Msg("Saving PDF...")
-	outputFile, err := os.Create(outputFilename)
+	err = os.WriteFile(outputFilename, signed, 0o666)
 	if err != nil {
 		a.log.Err(err).Str("out", outputFilename).Msg("File save failed")
 		return err
 	}
-	outputFile.Write(signed)
-	outputFile.Close()
 
 	a.log.Info().Str("out", outputFilename).Msg("PDF signed successfully!")
 	return nil
